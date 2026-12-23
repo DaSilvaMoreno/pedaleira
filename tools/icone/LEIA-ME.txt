@@ -1,0 +1,4 @@
+﻿Ícone do app (opção B: pedal laranja), desenho original.
+- icone.ps1            desenha as opções (A, B, C) em icones\  (ex.: .\icone.ps1 -so B -nomeSaida B-1024 ; com -transparente para o fundo transparente)
+- aplicar-icone.ps1    gera todos os tamanhos: Android (mipmaps + ícone adaptável) e iPhone (AppIcon.appiconset) e copia o original para Resources\icone-app.png
+O AndroidManifest usa android:icon="@mipmap/ic_launcher". Se o Projucer regenerar os Builds, rode aplicar-icone.ps1 de novo.

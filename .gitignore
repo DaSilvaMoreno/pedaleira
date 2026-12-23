@@ -1,0 +1,8 @@
+Builds/
+JuceLibraryCode/
+*.user
+.DS_Store
+.gradle/
+local.properties
+*.log
+
