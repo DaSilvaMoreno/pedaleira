@@ -52,6 +52,7 @@
       <FILE id="u00113" name="BibliotecaIR.h" compile="0" resource="0" file="Source/engine/BibliotecaIR.h"/>
       <FILE id="u00117" name="CanceladorRetorno.h" compile="0" resource="0"
             file="Source/engine/CanceladorRetorno.h"/>
+      <FILE id="u00118" name="LimiterSaida.h" compile="0" resource="0" file="Source/dsp/LimiterSaida.h"/>
       <FILE id="u00114" name="MapaMidi.h" compile="0" resource="0" file="Source/engine/MapaMidi.h"/>
     </GROUP>
   </MAINGROUP>

@@ -166,6 +166,7 @@ void AudioEngine::preparar (double sr, int bloco)
     inGain.prepare (sr); outGain.prepare (sr);
     inGain.snap (dbToGain (ganhoEntradaDb.load()));
     outGain.snap (0.0f);
+    limSaida.prepare (sr); limGrav.prepare (sr);
     clickGuard = 0.0f;
     if (gravAtivo.load() != nullptr && std::abs (sr - gravTaxa.load()) > 1.0)
         taxaMudouGravando = true;   // a UI para a gravação (o WAV ficaria com a velocidade errada)
@@ -376,7 +377,8 @@ void AudioEngine::processar (const float* const* in, int numIn, float* const* ou
                     for (int i = 0; i < chunk; ++i)
                     {
                         const float s = (std::isfinite (m[i]) ? m[i] : 0.0f) + (comFaixa ? 0.5f * (fl[i] + fr[i]) : 0.0f);
-                        gravBuf[(size_t) i] = clampf (s * gv, -1.0f, 1.0f);
+                        const float y = s * gv;
+                        gravBuf[(size_t) i] = clampf (y * limGrav.proximo (std::fabs (y)), -1.0f, 1.0f);
                     }
                     const float* canais[] = { gravBuf.data() };
                     if (w->write (canais, chunk)) gravAmostras.fetch_add (chunk, std::memory_order_relaxed);
@@ -393,13 +395,17 @@ void AudioEngine::processar (const float* const* in, int numIn, float* const* ou
         {
             const float g = outGain.next();
             float x = std::isfinite (m[i]) ? m[i] : 0.0f;
-            // proteção para os ouvidos: nada passa de 0 dBFS
-            const float yl = clampf ((x + (comFaixa ? fl[i] : 0.0f)) * g, -1.0f, 1.0f);
-            const float yr = clampf ((x + (comFaixa ? fr[i] : 0.0f)) * g, -1.0f, 1.0f);
+            const float bl = (x + (comFaixa ? fl[i] : 0.0f)) * g;
+            const float br = (x + (comFaixa ? fr[i] : 0.0f)) * g;
+            const float pico = std::max (std::fabs (bl), std::fabs (br));
+            const float gl = limSaida.proximo (pico);
+            // proteção para os ouvidos: aconteça o que acontecer, nada passa de 0 dBFS
+            const float yl = clampf (bl * gl, -1.0f, 1.0f);
+            const float yr = clampf (br * gl, -1.0f, 1.0f);
             if (oL != nullptr) oL[done + i] = yl;
             if (oR != nullptr) oR[done + i] = yr;
             m[i] = yl;
-            pOut = std::max (pOut, std::max (std::fabs (yl), std::fabs (yr)));
+            pOut = std::max (pOut, pico);
         }
 
         if (! emPlugin) cancelador.registrarSaida (m, chunk);   // m = o que foi para a saída (canal esquerdo)
