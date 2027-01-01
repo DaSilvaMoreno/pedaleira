@@ -23,6 +23,7 @@ Brazilian Portuguese.*
 |---|---|
 | Windows (programa) | Compila e abre. Falta testar mais com interfaces de áudio e ASIO |
 | VST3 (Windows) | Testado com o pluginval (nível 10) e no REAPER |
+| Mac (programa) | Compila e abre no macOS 13 (Intel). Em teste, ainda sem instalador. VST3/AU não configurados |
 | Android | Funciona. O atraso do som depende do aparelho e da interface USB |
 | iPhone | Projeto incluído, ainda não compilado |
 
@@ -41,6 +42,8 @@ alguma-pasta/
 1. Abra `Pedaleira.jucer` no Projucer e salve, para gerar a pasta `Builds`. O plugin é o `Plugin/PedaleiraVST3.jucer`.
 2. Windows: abra `Builds/VisualStudio2022/Pedaleira.sln` no Visual Studio 2022 e compile em Release x64.
 3. Android: rode `tools/icone/aplicar-icone.ps1` e depois `gradlew assembleDebug` em `Builds/Android` (JDK 17 e NDK).
+4. Mac: com o Xcode 15.1 ou mais novo, compile `Builds/MacOSX/Pedaleira.xcodeproj` em Release. Use a mesma interface
+   na entrada e na saída: o atraso é menor. O "Cancelar retorno da interface" começa desligado no Mac.
 
 ## Organização
 

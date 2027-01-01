@@ -8,7 +8,7 @@ AudioEngine::AudioEngine() { ultimoValorCC.fill (-1); }
 
 AudioEngine::~AudioEngine()
 {
-   #if JUCE_WINDOWS
+   #if JUCE_WINDOWS || JUCE_MAC
     // só grava o que o usuário mudou em Config: assim, sem escolha dele, o app segue a placa padrão do Windows,
     // e uma interface desligada hoje continua lembrada para a próxima vez
     if (deviceManager.getCurrentAudioDevice() != nullptr
@@ -65,12 +65,15 @@ double AudioEngine::segundosGravados() const
     return (double) gravAmostras.load() / juce::jmax (1.0, gravTaxa.load());
 }
 
-#if JUCE_WINDOWS
+#if JUCE_WINDOWS || JUCE_MAC
 juce::File AudioEngine::arquivoAudio()
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                .getChildFile ("Pedaleira").getChildFile ("audio.xml");
 }
+#endif
+
+#if JUCE_WINDOWS
 
 void AudioEngine::abrirPlacaWindows()
 {
@@ -117,6 +120,24 @@ void AudioEngine::iniciar()
     {
        #if JUCE_WINDOWS
         abrirPlacaWindows();
+       #elif JUCE_MAC
+        // a placa escolhida em Config da última vez; se ela não estiver ligada, a padrão do sistema
+        if (const auto xml = juce::parseXML (arquivoAudio()))
+            deviceManager.initialise (2, 2, xml.get(), false);
+        if (deviceManager.getCurrentAudioDevice() == nullptr)
+        {
+            deviceManager.initialise (2, 2, nullptr, true);
+            if (auto* dev = deviceManager.getCurrentAudioDevice())
+            {
+                // o Mac oferece buffers minúsculos, que estalam: 128 amostras ou o primeiro acima disso
+                auto setup = deviceManager.getAudioDeviceSetup();
+                for (int n : dev->getAvailableBufferSizes())
+                    if (n >= 128) { setup.bufferSize = n; break; }
+                deviceManager.setAudioDeviceSetup (setup, true);
+            }
+        }
+        setupAberto = deviceManager.getAudioDeviceSetup();
+        tipoAberto = deviceManager.getCurrentAudioDeviceType();
        #else
         deviceManager.initialise (2, 2, nullptr, true);
         // pede o menor buffer possível: latência baixa é o que importa numa pedaleira
@@ -164,6 +185,7 @@ void AudioEngine::preparar (double sr, int bloco)
     faixaFundo.prepare (sr, maxBlock);
     if (! emPlugin) cancelador.prepare (sr, maxBlock);
     inGain.prepare (sr); outGain.prepare (sr);
+    limSaida.prepare (sr); limGravacao.prepare (sr);
     inGain.snap (dbToGain (ganhoEntradaDb.load()));
     outGain.snap (0.0f);
     clickGuard = 0.0f;
@@ -376,7 +398,9 @@ void AudioEngine::processar (const float* const* in, int numIn, float* const* ou
                     for (int i = 0; i < chunk; ++i)
                     {
                         const float s = (std::isfinite (m[i]) ? m[i] : 0.0f) + (comFaixa ? 0.5f * (fl[i] + fr[i]) : 0.0f);
-                        gravBuf[(size_t) i] = clampf (s * gv, -1.0f, 1.0f);
+                        float a = s * gv, b = a;
+                        if (! emPlugin) limGravacao.process (a, b);
+                        gravBuf[(size_t) i] = clampf (a, -1.0f, 1.0f);
                     }
                     const float* canais[] = { gravBuf.data() };
                     if (w->write (canais, chunk)) gravAmostras.fetch_add (chunk, std::memory_order_relaxed);
@@ -394,8 +418,11 @@ void AudioEngine::processar (const float* const* in, int numIn, float* const* ou
             const float g = outGain.next();
             float x = std::isfinite (m[i]) ? m[i] : 0.0f;
             // proteção para os ouvidos: nada passa de 0 dBFS
-            const float yl = clampf ((x + (comFaixa ? fl[i] : 0.0f)) * g, -1.0f, 1.0f);
-            const float yr = clampf ((x + (comFaixa ? fr[i] : 0.0f)) * g, -1.0f, 1.0f);
+            float yl = (x + (comFaixa ? fl[i] : 0.0f)) * g;
+            float yr = (x + (comFaixa ? fr[i] : 0.0f)) * g;
+            if (! emPlugin) limSaida.process (yl, yr);   // segura o pico sem cortar a onda
+            yl = clampf (yl, -1.0f, 1.0f);
+            yr = clampf (yr, -1.0f, 1.0f);
             if (oL != nullptr) oL[done + i] = yl;
             if (oR != nullptr) oR[done + i] = yr;
             m[i] = yl;

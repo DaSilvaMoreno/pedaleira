@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "PedalBoard.h"
 #include "../dsp/Tuner.h"
+#include "../dsp/LimitadorSaida.h"
 #include "FaixaFundo.h"
 #include "MapaMidi.h"
 #include "CanceladorRetorno.h"
@@ -49,8 +50,10 @@ public:
     static float dbDeExpressao (float v01, float minimo, float maximo) { return v01 <= 0.0f ? minimo : juce::jmap (v01, juce::jmax (minimo, -40.0f), maximo); }
 
    #if JUCE_WINDOWS
-    static juce::File arquivoAudio();   // placa, tipo de áudio e buffer escolhidos em Config
     void abrirPlacaWindows();
+   #endif
+   #if JUCE_WINDOWS || JUCE_MAC
+    static juce::File arquivoAudio();   // placa, tipo de áudio e buffer escolhidos em Config
     juce::AudioDeviceManager::AudioDeviceSetup setupAberto;   // como o app abriu: só grava se o usuário mudar
     juce::String tipoAberto;
    #endif
@@ -118,6 +121,7 @@ private:
     CanceladorRetorno cancelador;
     std::vector<float> mono;
     Smoothed inGain, outGain;
+    LimitadorSaida limSaida, limGravacao;   // só no programa: no VST3 o nível é do DAW
     float clickGuard = 0.0f;  // fade-in curto ao iniciar
     int ultimoBlocoMax = 0;
 
