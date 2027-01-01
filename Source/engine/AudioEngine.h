@@ -2,7 +2,7 @@
 #include <JuceHeader.h>
 #include "PedalBoard.h"
 #include "../dsp/Tuner.h"
-#include "../dsp/LimitadorSaida.h"
+#include "../dsp/LimiterSaida.h"
 #include "FaixaFundo.h"
 #include "MapaMidi.h"
 #include "CanceladorRetorno.h"
@@ -72,7 +72,7 @@ public:
     int   canalAuto = 0;
 
     // Medidores (áudio escreve, UI lê)
-    std::atomic<float> picoEntrada { 0.0f }, picoSaida { 0.0f };
+    std::atomic<float> picoEntrada { 0.0f }, picoSaida { 0.0f };   // saída: antes do limiter (medidor cheio = ele está segurando)
     std::atomic<double> taxaAmostragem { 0.0 };
     std::atomic<int> tamanhoBuffer { 0 };
 
@@ -121,7 +121,7 @@ private:
     CanceladorRetorno cancelador;
     std::vector<float> mono;
     Smoothed inGain, outGain;
-    LimitadorSaida limSaida, limGravacao;   // só no programa: no VST3 o nível é do DAW
+    LimiterSaida limSaida, limGrav;   // a gravação tem o seu: ela não segue o MUDO
     float clickGuard = 0.0f;  // fade-in curto ao iniciar
     int ultimoBlocoMax = 0;
 
