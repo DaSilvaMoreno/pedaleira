@@ -116,7 +116,9 @@ public:
 
     // Troca a cadeia inteira (ordem nova, montar, desmontar). Índices inválidos/repetidos são ignorados.
     // Só a thread da UI chama.
-    void setMontados (const std::vector<int>& v)
+    // trocaDePreset: os pedais de timbre que continuam ligados começam limpos. Sem isso o resto do som antigo (a caixa
+    // ressoando, por exemplo) entra de repente nos ecos novos. Ecos, reverbs e looper não são tocados.
+    void setMontados (const std::vector<int>& v, bool trocaDePreset = false)
     {
         // próximo slot livre: nem o publicado nem o que a thread de áudio está lendo agora
         int prox = (atual.load() + 1) % kSlots;
@@ -131,6 +133,7 @@ public:
             c.idx[(size_t) k++].store (idx, std::memory_order_relaxed);
         }
         c.qtd.store (k, std::memory_order_relaxed);
+        c.limpar.store (trocaDePreset, std::memory_order_relaxed);
         atual.store (prox, std::memory_order_release);
     }
 
@@ -162,7 +165,8 @@ public:
     {
         int s;
         do { s = atual.load (std::memory_order_acquire); emUso.store (s); } while (s != atual.load (std::memory_order_acquire));
-        const auto& c = slots[(size_t) s];
+        auto& c = slots[(size_t) s];
+        const bool limpar = c.limpar.exchange (false, std::memory_order_relaxed);
         const int qtd = c.qtd.load (std::memory_order_relaxed);
         uint64_t processados = 0;
         for (int k = 0; k < qtd; ++k)
@@ -174,6 +178,11 @@ public:
             const bool antes = wasOn[(size_t) idx];
             wasOn[(size_t) idx] = on;
             processados |= 1ull << idx;
+            if (limpar && on && antes)
+            {
+                const auto cat = p.categoria();
+                if (cat == Category::Dinamica || cat == Category::Drive || cat == Category::Filtro || cat == Category::Amp) p.reset();
+            }
             if (on != antes && n <= (int) seco.size())
             {
                 // ligou ou desligou: um bloco de transição suave entre o som seco e o processado (sem clique)
@@ -204,6 +213,7 @@ private:
     {
         std::array<std::atomic<int>, kMaxMontados> idx {};
         std::atomic<int> qtd { 0 };
+        std::atomic<bool> limpar { false };
     };
     template <typename T> void add() { pedals.push_back (std::make_unique<T>()); }
     std::vector<std::unique_ptr<Effect>> pedals;

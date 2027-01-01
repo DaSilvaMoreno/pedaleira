@@ -16,6 +16,7 @@ Brazilian Portuguese.*
 - Carrega os seus próprios IRs de caixa (WAV, AIFF, FLAC ou ZIP)
 - Faixa de fundo com repetição de trecho e velocidade de 50 a 100% sem mudar o tom
 - Controle por pedal MIDI, por cabo ou Bluetooth
+- USB direto no Android: conversa com a interface sem passar pelo áudio do sistema, com muito menos atraso
 
 ## Situação
 
@@ -23,7 +24,7 @@ Brazilian Portuguese.*
 |---|---|
 | Windows (programa) | Compila e abre. Falta testar mais com interfaces de áudio e ASIO |
 | VST3 (Windows) | Testado com o pluginval (nível 10) e no REAPER |
-| Android | Funciona. O atraso do som depende do aparelho e da interface USB |
+| Android | Funciona. USB direto testado com a Joyo Momix num Xiaomi 11 Lite 5G NE; precisa de interface USB Audio 1.0 (full speed) em 48 kHz |
 | iPhone | Projeto incluído, ainda não compilado |
 
 **Atenção:** o app abre no MUDO. Comece com o volume baixo e, no celular, use fone de ouvido.

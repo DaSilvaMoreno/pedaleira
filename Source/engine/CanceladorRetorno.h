@@ -22,15 +22,18 @@ public:
     ~CanceladorRetorno() override { stopThread (3000); }
 
     std::atomic<bool>  ligado { true };
+    std::atomic<int>   atrasoFixo { -1 };        // laço já medido (USB direto): >0 amostras, 0 = não há retorno, -1 = procurar
     std::atomic<int>   atrasoDetectado { -1 };   // amostras (taxa do áudio); -1 = nenhum retorno achado
     std::atomic<float> reducaoDb { 0.0f };       // quanto o retorno foi abaixado (só vale com retorno achado)
 
     double atrasoMs() const
     {
-        const int d = atrasoDetectado.load();
+        const int d = atrasoEmUso();
         const double sr = taxa.load();
         return d > 0 && sr > 0.0 ? 1000.0 * d / sr : -1.0;
     }
+
+    int atrasoEmUso() const { const int f = atrasoFixo.load (std::memory_order_relaxed); return f < 0 ? atrasoDetectado.load (std::memory_order_relaxed) : f > 0 ? f : -1; }
 
     // Fora da thread de áudio (audioDeviceAboutToStart).
     void prepare (double sr, int maxBlock)
@@ -55,7 +58,7 @@ public:
         if ((int) brutos.size() < n) return;   // não deveria acontecer (prepare reserva folga)
         std::copy (x, x + n, brutos.data());
 
-        const int d = atrasoDetectado.load (std::memory_order_relaxed);
+        const int d = atrasoEmUso();
         if (zerarPesos.exchange (false)) { pesos.fill (0.0f); dAtual = d; }
         if (d != dAtual) { pesos.fill (0.0f); dAtual = d; }
 
@@ -123,6 +126,13 @@ public:
     }
 
 private:
+    // Menor laço aceito. No Android a ida e volta pela USB nunca chega perto disto (63 ms no Xiaomi); abaixo, o que a
+    // análise acha é a repetição da própria nota (9 ms = Lá de 110 Hz): cancelaria a guitarra e deixaria o eco passar.
+   #if JUCE_ANDROID
+    static constexpr double kMenorLaco = 0.025;
+   #else
+    static constexpr double kMenorLaco = 0.008;
+   #endif
     static constexpr int N = 192;                 // taps do NLMS (4 ms a 48 kHz) em volta do atraso
     static constexpr int tamHist = 1 << 15;       // 0,68 s a 48 kHz
     static constexpr juce::int64 mascara = tamHist - 1;
@@ -229,7 +239,7 @@ private:
             }
             fft.performRealOnlyInverseTransform (r.data());
 
-            const int lagMin = (int) (0.008 * fsd), lagMax = juce::jmin (janela - 1, (int) (0.45 * fsd));
+            const int lagMin = (int) (kMenorLaco * fsd), lagMax = juce::jmin (janela - 1, (int) (0.45 * fsd));
             int melhor = -1; float pico = 0.0f; double soma = 0.0;
             for (int L = lagMin; L <= lagMax; ++L)
             {

@@ -1,6 +1,7 @@
 #pragma once
 #include "Effect.h"
 #include "Oversampler.h"
+#include "CurvaAA.h"
 #include <juce_dsp/juce_dsp.h>
 
 namespace ped
@@ -55,6 +56,8 @@ public:
         os.reset(); couplingHp.reset(); interHp.reset(); dcBlock.reset();
         bass.reset(); mid.reset(); treble.reset(); presence.reset(); brightCut.reset();
         sag = 1.0f;
+        recomecar = true;
+        aa1.reset (valvula1()); aa2.reset (valvula2()); aaPot.reset (potencia());
     }
     int latencia() const { return os.latencySamples(); }
 
@@ -68,27 +71,29 @@ public:
         const bool comHp = vz.hp > 0.0f;
         const bool dois = vz.estagios >= 2;
 
+        const auto& t1 = valvula1(); const auto& t2 = valvula2(); const auto& tp = potencia();
         float* up = os.upsample (d, n);
         const int nu = n * Oversampler4x::kFactor;
         const float sagRel = timeCoef (80.0f, sr * Oversampler4x::kFactor);
         for (int i = 0; i < nu; ++i)
         {
             float x = (comHp ? couplingHp.hp (up[i]) : up[i]) * pre;
-            x = std::tanh (x + 0.1f) - 0.0997f;           // 1º estágio (válvula, leve assimetria)
+            x = aa1.process (t1, x);                      // 1º estágio (válvula, leve assimetria)
             if (dois)
             {
                 x = interHp.hp (x) * 8.0f;
-                x = std::tanh (x - 0.15f) + 0.1489f;      // 2º estágio
+                x = aa2.process (t2, x);                  // 2º estágio
             }
             // saturação de potência com "sag" (compressão quando toca forte)
             const float a = std::fabs (x);
             sag = a > sag ? sag + (a - sag) * 0.01f : sag * sagRel + (1.0f - sagRel) * a;
-            x = std::tanh (x * (1.2f - 0.3f * clampf (sag, 0.0f, 1.0f)));
+            x = aaPot.process (tp, x * (1.2f - 0.3f * clampf (sag, 0.0f, 1.0f)));
             up[i] = x;
         }
         os.downsample (d, n);
 
         vol.setTarget (dbToGain (volumeDb) * vz.saida);
+        if (recomecar) { vol.snap (vol.target); recomecar = false; }   // religado: não desliza do volume antigo
         const bool corta = vz.lp > 0.0f;
         for (int i = 0; i < n; ++i)
         {
@@ -102,6 +107,10 @@ public:
     }
 
 private:
+    static const TabelaCurva& valvula1() { static const TabelaCurva t ([] (double x) { return std::tanh (x + 0.1) - std::tanh (0.1); }); return t; }
+    static const TabelaCurva& valvula2() { static const TabelaCurva t ([] (double x) { return std::tanh (x - 0.15) + std::tanh (0.15); }); return t; }
+    static const TabelaCurva& potencia() { static const TabelaCurva t ([] (double x) { return std::tanh (x); }); return t; }
+
     void updateTone (int model, float gr, float md, float ag, float pr)
     {
         const std::array<float, 5> key { (float) model, gr, md, ag, pr };
@@ -125,6 +134,8 @@ private:
     OnePole couplingHp, interHp, dcBlock;
     Biquad bass, mid, treble, presence, brightCut;
     Smoothed vol;
+    CurvaAA aa1, aa2, aaPot;
+    bool recomecar = true;
     float sag = 1.0f;
     std::array<float, 5> lastKey { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
 };
@@ -180,16 +191,19 @@ public:
     void reset() { for (auto& b : f) b.reset(); }
     void process (float* d, int n, int tipo, float mic01)
     {
+        if (tipo == kDireto) return;   // sem caixa: som intacto
         update (tipo, mic01);
         for (int i = 0; i < n; ++i)
         {
             float y = d[i];
-            for (auto& b : f) y = b.process (y);
-            d[i] = y;
+            for (int k = 0; k < usados; ++k) y = f[k].process (y);
+            d[i] = y * nivel;
         }
     }
 
 private:
+    static constexpr int kDireto = 11;
+
     // Aproximação da resposta de um alto-falante: ressonância grave, corte de agudos e "picos" de cone.
     void update (int t, float mic)
     {
@@ -221,10 +235,24 @@ private:
         f[3].peak (sr, s.peak, 1.5f, s.peakDb - 6.0f * mic);
         f[4].lowPass (sr, juce::jmin (nyq, s.lp * (1.0f - 0.35f * mic)), 0.8f);
         f[5].lowPass (sr, juce::jmin (nyq, s.lp * 1.6f), 0.6f);
+        usados = 6; nivel = 1.0f;
+        const bool guitarra = t <= 1 || (t >= 4 && t <= 7);
+        if (guitarra)
+        {
+            // o que falta para soar como caixa microfonada: o cone "quebra" em picos e vales entre 1 e 5 kHz
+            // e o agudo despenca logo depois (sem isso a distorção fica com chiado de abelha)
+            f[6].peak (sr, s.res * 3.6f, 1.2f, -2.0f);
+            f[7].peak (sr, s.peak * 1.42f, 3.5f, 3.0f);
+            f[8].peak (sr, s.peak * 1.85f, 4.0f, -4.5f);
+            f[9].lowPass (sr, juce::jmin (nyq, s.lp * (1.25f - 0.25f * mic)), 1.0f);
+            usados = 10; nivel = 0.93f;   // mesmo volume de antes
+        }
     }
 
     double sr = 48000.0;
-    Biquad f[6];
+    Biquad f[10];
+    int usados = 6;
+    float nivel = 1.0f;
     float lastKey = -1.0f;
 };
 

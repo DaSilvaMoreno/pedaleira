@@ -9,6 +9,7 @@
 
 namespace ped
 {
+class UsbDireto;
 // Liga a placa de som (iRig, M-VAVE via USB, microfone) à pedaleira.
 class AudioEngine : public juce::AudioIODeviceCallback, private juce::MidiInputCallback
 {
@@ -24,6 +25,14 @@ public:
     void processar (const float* const* in, int numIn, float* const* out, int numOut, int n);   // thread de áudio
     void receberMidi (const juce::MidiMessage& m) { handleIncomingMidiMessage (nullptr, m); }
     int latenciaPedais() const;                   // amostras, só dos pedais montados e ligados
+
+    // USB direto (Android): a interface fala com o app sem passar pelo áudio do sistema. Só a UI chama.
+    void usarUsbDireto (bool sim);
+    bool querUsbDireto() const { return usbQuer; }
+    bool usbTocando() const;
+    juce::String textoUsb() const;      // situação, para o rodapé
+    void atualizarUsb();                // chamar sempre, no timer da tela
+    static juce::File arquivoUsb() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Pedaleira").getChildFile ("usb-direto"); }
 
     void iniciar();   // abre o dispositivo padrão (pede permissão de microfone no celular)
     // Liga controladores MIDI USB conectados (pedal de expressão externo). Chamar de tempos em tempos.
@@ -105,6 +114,11 @@ public:
     void audioDeviceStopped() override;
 
 private:
+    std::unique_ptr<UsbDireto> usb;
+    bool usbQuer = false, usbPediu = false, usbPronto = false;
+    int usbErros = 0;
+    juce::uint32 usbProxima = 0;
+    juce::String usbSituacao;
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
     void aplicarMapa (int gatilho, int valor, bool nota);   // thread do MIDI, com mapaLock
 
@@ -120,6 +134,14 @@ private:
     std::vector<float> mono;
     Smoothed inGain, outGain;
     LimiterSaida limSaida, limGrav;   // a gravação tem o seu: ela não segue o MUDO
+    // troca de preset sem estalo: a UI pede silêncio, o áudio abaixa o som da pedaleira, a UI troca tudo e o som volta
+    struct TrocaSuave;
+    std::atomic<int> trocasPedidas { 0 };
+    std::atomic<bool> trocaEmSilencio { false };
+    std::atomic<juce::uint32> ultimoBlocoMs { 0 };
+    float ganhoTroca = 1.0f;     // só a thread de áudio usa
+    int esperaTroca = 0;
+    std::vector<float> rampaTroca;
     float clickGuard = 0.0f;  // fade-in curto ao iniciar
     int ultimoBlocoMax = 0;
 

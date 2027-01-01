@@ -1,6 +1,7 @@
 #pragma once
 #include "Effect.h"
 #include "Oversampler.h"
+#include "CurvaAA.h"
 
 namespace ped
 {
@@ -11,7 +12,7 @@ class Drive : public Effect
 public:
     enum class Tipo { Overdrive, Distorcao, Fuzz, Metal, FuzzOitava };
 
-    explicit Drive (Tipo t) : tipo (t)
+    explicit Drive (Tipo t) : tipo (t), curva (tabela (t))
     {
         static const ParamInfo pGain { "gain",  "Ganho",   0.0f, 100.0f, 50.0f, "%" };
         static const ParamInfo pTone { "tone",  "Tom",     0.0f, 100.0f, 50.0f, "%" };
@@ -48,7 +49,7 @@ public:
         smGain.snap (gainLin()); smLevel.snap (dbToGain (p (2))); smMix.snap (p (3) * 0.01f);
         reset();
     }
-    void reset() override { os.reset(); preHp.reset(); postLp.reset(); tone.reset(); dcBlock.reset(); scoop.reset(); }
+    void reset() override { os.reset(); preHp.reset(); postLp.reset(); tone.reset(); dcBlock.reset(); scoop.reset(); aa.reset (curva); recomecar = true; }
     int latencySamples() const override { return os.latencySamples(); }
 
     void process (float* d, int n) override
@@ -61,6 +62,13 @@ public:
         tone.lowPass (sr, 800.0f * std::pow (11.25f, t), 0.7f);
 
         smGain.setTarget (gainLin());
+        smLevel.setTarget (dbToGain (p (2)) * makeup());
+        smMix.setTarget (p (3) * 0.01f);
+        if (recomecar)   // religado: não desliza dos valores antigos
+        {
+            smGain.snap (smGain.target); smLevel.snap (smLevel.target); smMix.snap (smMix.target);
+            recomecar = false;
+        }
         for (int i = 0; i < n; ++i) d[i] = preHp.process (d[i]);
 
         float* up = os.upsample (d, n);
@@ -69,13 +77,11 @@ public:
         for (int i = 0; i < nu; ++i)
         {
             const float g = g0 + (g1 - g0) * (float) i / (float) nu;
-            up[i] = shape (up[i] * g);
+            up[i] = aa.process (curva, up[i] * g);
         }
         smGain.snap (g1);
         os.downsample (d, n);
 
-        smLevel.setTarget (dbToGain (p (2)) * makeup());
-        smMix.setTarget (p (3) * 0.01f);
         for (int i = 0; i < n; ++i)
         {
             float y = postLp.process (tone.process (d[i]));
@@ -102,9 +108,19 @@ private:
     }
     float makeup() const { return tipo == Tipo::Overdrive ? 0.7f : tipo == Tipo::Distorcao ? 0.35f : tipo == Tipo::Metal ? 0.3f : 0.3f; }
 
-    inline float shape (float x) const
+    static const TabelaCurva& tabela (Tipo t)
     {
-        switch (tipo)
+        static const TabelaCurva od ([] (double x) { return (double) shape (Tipo::Overdrive, (float) x); });
+        static const TabelaCurva ds ([] (double x) { return (double) shape (Tipo::Distorcao, (float) x); });
+        static const TabelaCurva fz ([] (double x) { return (double) shape (Tipo::Fuzz, (float) x); });
+        static const TabelaCurva mt ([] (double x) { return (double) shape (Tipo::Metal, (float) x); });
+        static const TabelaCurva fo ([] (double x) { return (double) shape (Tipo::FuzzOitava, (float) x); });
+        return t == Tipo::Overdrive ? od : t == Tipo::Distorcao ? ds : t == Tipo::Fuzz ? fz : t == Tipo::Metal ? mt : fo;
+    }
+
+    static float shape (Tipo t, float x)
+    {
+        switch (t)
         {
             case Tipo::Overdrive: // suave e levemente assimétrico (harmônicos pares)
                 return std::tanh (x + 0.2f) - 0.19738f;
@@ -127,6 +143,9 @@ private:
     }
 
     Tipo tipo;
+    const TabelaCurva& curva;
+    CurvaAA aa;
+    bool recomecar = true;
     Oversampler4x os;
     std::vector<float> dry;
     Biquad preHp, postLp, tone, scoop;

@@ -1,13 +1,20 @@
+#define JUCE_CORE_INCLUDE_JNI_HELPERS 1   // UsbDireto.h
 #include "AudioEngine.h"
+#include "UsbDireto.h"
 #include "BibliotecaIR.h"
 #include "../dsp/AmpCab.h"
 
 namespace ped
 {
+#if ! JUCE_ANDROID
+class UsbDireto {};
+#endif
+
 AudioEngine::AudioEngine() { ultimoValorCC.fill (-1); }
 
 AudioEngine::~AudioEngine()
 {
+    usb.reset();
    #if JUCE_WINDOWS
     // só grava o que o usuário mudou em Config: assim, sem escolha dele, o app segue a placa padrão do Windows,
     // e uma interface desligada hoje continua lembrada para a próxima vez
@@ -137,6 +144,10 @@ void AudioEngine::iniciar()
         deviceManager.addAudioCallback (this);
         deviceManager.addMidiInputDeviceCallback ({}, this);
         atualizarMidi();
+       #if JUCE_ANDROID
+        usbQuer = arquivoUsb().existsAsFile();
+        usbPronto = true;
+       #endif
     };
 
    #if JUCE_ANDROID || JUCE_IOS
@@ -159,6 +170,7 @@ void AudioEngine::preparar (double sr, int bloco)
     ultimoBlocoMax = maxBlock;
     mono.assign ((size_t) maxBlock, 0.0f);
     gravBuf.assign ((size_t) maxBlock, 0.0f);
+    rampaTroca.assign ((size_t) maxBlock, 1.0f);
     pedalBoard.prepare (sr, maxBlock);
     tunerAnalyzer.prepare (sr);
     faixaFundo.prepare (sr, maxBlock);
@@ -323,6 +335,7 @@ void AudioEngine::processar (const float* const* in, int numIn, float* const* ou
     if (ultimoBlocoMax <= 0) return;   // ainda não preparado
     juce::ScopedNoDenormals noDenormals;
 
+    ultimoBlocoMs.store (juce::Time::getMillisecondCounter(), std::memory_order_relaxed);
     int done = 0;
     while (done < n)
     {
@@ -359,7 +372,33 @@ void AudioEngine::processar (const float* const* in, int numIn, float* const* ou
         if (afinadorAtivo.load (std::memory_order_relaxed))
             tunerAnalyzer.push (m, chunk);
 
+        // troca de preset: desce em 6 ms, fica em silêncio enquanto a UI troca (e mais 10 ms para os filtros
+        // assentarem) e volta em 15 ms. A rampa vale na entrada e na saída dos pedais: só na saída, o som entraria
+        // de repente nos ecos e reverbs recém-ligados e o corte voltaria no eco. A faixa de fundo não é afetada.
+        const bool trocando = trocasPedidas.load (std::memory_order_acquire) > 0;
+        const bool comRampa = trocando || ganhoTroca < 1.0f;
+        if (comRampa)
+        {
+            const float taxa = (float) taxaAmostragem.load (std::memory_order_relaxed);
+            const float desce = 1.0f / (0.006f * taxa), sobe = 1.0f / (0.015f * taxa);
+            if (trocando) esperaTroca = (int) (0.010f * taxa);
+            for (int i = 0; i < chunk; ++i)
+            {
+                if (trocando) ganhoTroca = std::max (0.0f, ganhoTroca - desce);
+                else if (esperaTroca > 0 && ganhoTroca <= 0.0f) --esperaTroca;
+                else ganhoTroca = std::min (1.0f, ganhoTroca + sobe);
+                rampaTroca[(size_t) i] = ganhoTroca;
+                m[i] *= ganhoTroca;
+            }
+        }
+
         pedalBoard.process (m, chunk);
+
+        if (comRampa)
+        {
+            for (int i = 0; i < chunk; ++i) m[i] *= rampaTroca[(size_t) i];
+            if (trocando && ganhoTroca <= 0.0f) trocaEmSilencio.store (true, std::memory_order_release);
+        }
 
         // faixa de fundo (estéreo, já com o volume dela); entra na saída e na gravação
         const bool comFaixa = faixaFundo.render (chunk);
@@ -440,6 +479,109 @@ double AudioEngine::latenciaTotalMs() const
     return sr > 0 ? 1000.0 * amostras / sr : 0.0;
 }
 
+#if JUCE_ANDROID
+bool AudioEngine::usbTocando() const { return usb != nullptr && usb->tocando(); }
+
+void AudioEngine::usarUsbDireto (bool sim)
+{
+    usbQuer = sim;
+    usbPediu = false; usbErros = 0; usbProxima = 0; usbSituacao.clear();
+    if (sim)
+    {
+        arquivoUsb().create();
+        // o volume do Android deixa de valer: começa mudo e baixo para não assustar no fone
+        mudo = true;
+        volumeSaidaDb = juce::jmin (-10.0f, volumeSaidaDb.load());
+    }
+    else arquivoUsb().deleteFile();
+    atualizarUsb();
+}
+
+void AudioEngine::atualizarUsb()
+{
+    if (! usbPronto) return;
+    auto voltarAoSistema = [this]
+    {
+        if (usb == nullptr) return;
+        usb.reset();
+        cancelador.atrasoFixo = -1;
+        pedalBoard.reset(); faixaFundo.release();
+        deviceManager.restartLastAudioDevice();
+    };
+    if (! usbQuer) { voltarAoSistema(); return; }
+
+    if (usb != nullptr)
+    {
+        if (usb->deuErro())
+        {
+            usbSituacao = usb->erro;
+            ++usbErros;
+            voltarAoSistema();
+            usbPediu = false;
+            usbProxima = juce::Time::getMillisecondCounter() + 3000;
+            return;
+        }
+        usb->analisarLaco();
+        if (usb->laco() >= 0) cancelador.atrasoFixo = usb->laco();
+        return;
+    }
+
+    const auto agora = juce::Time::getMillisecondCounter();
+    if (agora < usbProxima || usbErros >= 3) return;   // 3 falhas: fica no áudio do sistema até ligar de novo em Config
+    usbProxima = agora + 1000;
+
+    auto novo = std::make_unique<UsbDireto>();
+    novo->processar = [this] (float* ent, float* l, float* r, int n)
+    {
+        const float* in[] = { ent };
+        float* out[] = { l, r };
+        processar (in, 1, out, 2, n);
+    };
+    // o áudio do sistema solta a interface antes de o app tomar conta dela
+    if (novo->tentar (false, [this] { deviceManager.closeAudioDevice(); cancelador.atrasoFixo = 0; preparar (UsbDireto::kTaxa, UsbDireto::kBloco); }) == UsbDireto::Achado::Aberto)
+    {
+        usb = std::move (novo);
+        usbSituacao.clear();
+        return;
+    }
+    switch (novo->ultimo)
+    {
+        case UsbDireto::Achado::SemPermissao:
+            usbSituacao = juce::String::fromUTF8 ("toque em OK para a Pedaleira usar a interface");
+            if (! usbPediu) { usbPediu = true; novo->tentar (true, {}); }
+            break;
+        case UsbDireto::Achado::Erro:
+            usbSituacao = novo->erro;
+            ++usbErros;
+            novo.reset();
+            cancelador.atrasoFixo = -1;
+            deviceManager.restartLastAudioDevice();
+            break;
+        default:
+            usbSituacao = juce::String::fromUTF8 ("ligue a interface USB");
+            usbPediu = false;
+            break;
+    }
+}
+
+juce::String AudioEngine::textoUsb() const
+{
+    if (! usbTocando()) return usbSituacao;
+    const double laco = cancelador.atrasoMs();
+    juce::String t = juce::String::fromUTF8 ("USB direto  ·  48 kHz  ·  ");
+    t << (laco > 0.0 ? juce::String::fromUTF8 ("latência medida ") + juce::String (laco, 1)
+                     : juce::String::fromUTF8 ("latência ~") + juce::String (juce::roundToInt (usb->latenciaNossaMs()))).replaceCharacter ('.', ',');
+    t << (laco > 0.0 ? " ms" : " ms + interface");
+    if (usb->cortes() > 0) t << juce::String::fromUTF8 ("  ·  cortes ") << usb->cortes();
+    return t;
+}
+#else
+bool AudioEngine::usbTocando() const { return false; }
+void AudioEngine::usarUsbDireto (bool) {}
+void AudioEngine::atualizarUsb() {}
+juce::String AudioEngine::textoUsb() const { return {}; }
+#endif
+
 static Cabinet* caixaDe (PedalBoard& b)
 {
     const int i = b.indexOf ("cab");
@@ -493,9 +635,27 @@ juce::var AudioEngine::salvarEstado() const
     return juce::var (raiz);
 }
 
+// Enquanto existe, o som da pedaleira fica em silêncio. Fora da thread de áudio; espera no máximo 80 ms
+// e não espera nada se o áudio estiver parado.
+struct AudioEngine::TrocaSuave
+{
+    explicit TrocaSuave (AudioEngine& e) : motor (e)
+    {
+        motor.trocaEmSilencio = false;
+        ++motor.trocasPedidas;
+        const auto ini = juce::Time::getMillisecondCounter();
+        if (ini - motor.ultimoBlocoMs.load() > 200) return;
+        while (! motor.trocaEmSilencio.load (std::memory_order_acquire) && juce::Time::getMillisecondCounter() - ini < 80)
+            juce::Thread::sleep (1);
+    }
+    ~TrocaSuave() { --motor.trocasPedidas; }
+    AudioEngine& motor;
+};
+
 void AudioEngine::carregarEstado (const juce::var& estado)
 {
     if (! estado.isObject()) return;
+    const TrocaSuave troca (*this);
     if (estado.hasProperty ("entradaDb")) ganhoEntradaDb = (float) estado["entradaDb"];
     if (estado.hasProperty ("saidaDb"))   volumeSaidaDb  = (float) estado["saidaDb"];
 
@@ -530,7 +690,7 @@ void AudioEngine::carregarEstado (const juce::var& estado)
                                                         : (estadoAntigo ? (bool) item["ligado"] : true);
             if (m) montados.push_back (idx);
         }
-        pedalBoard.setMontados (montados);
+        pedalBoard.setMontados (montados, true);
     }
 }
 } // namespace ped

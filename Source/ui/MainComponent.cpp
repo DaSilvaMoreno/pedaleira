@@ -58,6 +58,14 @@ public:
         addChildComponent (retornoBtn);
         retornoBtn.setVisible (! engine.emPlugin);
 
+        usbBtn.setToggleState (engine.querUsbDireto(), juce::dontSendNotification);
+        usbBtn.onClick = [this] { engine.usarUsbDireto (usbBtn.getToggleState()); mostrarSeletor(); };
+        addChildComponent (usbBtn);
+       #if JUCE_ANDROID
+        usbBtn.setVisible (! engine.emPlugin);
+       #endif
+        mostrarSeletor();
+
         // pedaleiras e controladores MIDI: tela própria de mapeamento
         mapaBtn.onClick = [this] { if (onMapear) onMapear(); };
         addAndMakeVisible (mapaBtn);
@@ -142,19 +150,26 @@ public:
             areaMidiDica = r.removeFromTop (36).withTrimmedTop (4);
         }
         r.removeFromTop (2);
+        if (usbBtn.isVisible()) { usbBtn.setBounds (r.removeFromTop (32)); r.removeFromTop (2); }
         retornoBtn.setBounds (r.removeFromTop (32));
         r.removeFromTop (2);
         vista.setBounds (r);
         if (seletor != nullptr) seletor->setSize (r.getWidth() - vista.getScrollBarThickness(), juce::jmax (seletor->getHeight(), 100));
     }
 
+    void visibilityChanged() override { if (isVisible()) mostrarSeletor(); }
+
 private:
+    // no modo direto a placa e o buffer do sistema não valem (e mexer neles reabriria o áudio do Android)
+    void mostrarSeletor() { vista.setVisible (! engine.querUsbDireto()); }
+
     AudioEngine& engine;
     std::unique_ptr<juce::AudioDeviceSelectorComponent> seletor;
     juce::Viewport vista;
     juce::TextButton fecharBtn { "Fechar" }, ajudaBtn { "Como ligar" };
     juce::ComboBox canalBox;
     juce::TextButton mapaBtn { "Mapeamento MIDI..." };
+    juce::ToggleButton usbBtn { utf8 ("USB direto: menos atraso com interface USB (começa mudo; outros apps ficam sem som na interface)") };
     juce::ToggleButton retornoBtn { textoApp ("Cancelar retorno da interface (eco/microfonia quando a interface devolve o som do celular)") };
     juce::Rectangle<int> areaTitulo, areaCanal, areaMidi, areaMidiDica;
 };
@@ -905,6 +920,7 @@ static void avisar (const juce::String& titulo, const juce::String& texto)
 
 void MainComponent::timerCallback()
 {
+    engine.atualizarUsb();
     if (engine.estadoTrocado.exchange (false))   // o DAW abriu um projeto ou desfez algo
     {
         pedaisMudaram();
@@ -933,6 +949,11 @@ void MainComponent::timerCallback()
                        : utf8 ("VST3  ·  esperando o áudio do programa");
         cor = sr > 0.0 ? Paleta::ok : Paleta::textoSec;
     }
+    else if (engine.usbTocando())
+    {
+        txt = engine.textoUsb();
+        cor = Paleta::ok;
+    }
     else if (abrindoAudio)
     {
         txt = utf8 ("Iniciando áudio...");
@@ -960,10 +981,12 @@ void MainComponent::timerCallback()
                                  + juce::String (lat, 1).replaceCharacter ('.', ',') + " ms");
         if (real > 0.0)
             txt << (engine.retorno().ligado.load()
-                        ? utf8 ("  ·  retorno da interface cancelado (−") + juce::String (juce::jmax (0.0f, engine.retorno().reducaoDb.load()), 0) + " dB)"
+                        ? utf8 ("  ·  retorno da interface cancelado (−") + juce::String (juce::roundToInt (juce::jmax (0.0f, engine.retorno().reducaoDb.load()))) + " dB)"
                         : utf8 ("  ·  retorno da interface NÃO cancelado"));
         cor = lat < 0.0 ? Paleta::textoSec : lat < 12.0 ? Paleta::ok : lat < 20.0 ? Paleta::alerta : Paleta::perigo;
     }
+    if (engine.querUsbDireto() && ! engine.usbTocando() && engine.textoUsb().isNotEmpty())
+        txt = "USB direto: " + engine.textoUsb();
     if (txt != textoStatus || cor != corStatus)
     {
         textoStatus = txt;

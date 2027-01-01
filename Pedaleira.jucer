@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<JUCERPROJECT id="Pd4l3r" name="Pedaleira" projectType="guiapp" version="0.1.0"
+<JUCERPROJECT id="Pd4l3r" name="Pedaleira" projectType="guiapp" version="0.2.0"
               bundleIdentifier="com.moreno.pedaleira" companyName="Moreno"
               useAppConfig="0" addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1"
               cppLanguageStandard="20">
@@ -51,8 +51,10 @@
       <FILE id="u00112" name="FaixaFundo.h" compile="0" resource="0" file="Source/engine/FaixaFundo.h"/>
       <FILE id="u00113" name="BibliotecaIR.h" compile="0" resource="0" file="Source/engine/BibliotecaIR.h"/>
       <FILE id="u00117" name="CanceladorRetorno.h" compile="0" resource="0"
+      <FILE id="u00117u" name="UsbDireto.h" compile="0" resource="0"
             file="Source/engine/CanceladorRetorno.h"/>
       <FILE id="u00118" name="LimiterSaida.h" compile="0" resource="0" file="Source/dsp/LimiterSaida.h"/>
+      <FILE id="u00118c" name="CurvaAA.h" compile="0" resource="0" file="Source/dsp/CurvaAA.h"/>
       <FILE id="u00114" name="MapaMidi.h" compile="0" resource="0" file="Source/engine/MapaMidi.h"/>
     </GROUP>
   </MAINGROUP>
@@ -82,7 +84,7 @@
     </VS2022>
     <ANDROIDSTUDIO targetFolder="Builds/Android" androidMinimumSDK="26" androidTargetSDK="35"
                    androidScreenOrientation="unspecified" microphonePermissionNeeded="1"
-                   androidExternalWriteNeeded="0" androidVersionCode="1" extraCompilerFlags="-ffast-math -fno-finite-math-only"
+                   androidExternalWriteNeeded="0" androidVersionCode="2" extraCompilerFlags="-ffast-math -fno-finite-math-only"
                    androidReadMediaAudioPermission="0" androidReadMediaImagesPermission="0"
                    androidReadMediaVideoPermission="0" androidBluetoothScanNeeded="1"
                    androidBluetoothAdvertiseNeeded="0" androidBluetoothConnectNeeded="1"
