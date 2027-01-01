@@ -149,6 +149,10 @@ void AudioEngine::iniciar()
         // O usuário pode mudar em Config.
         if (auto* dev = deviceManager.getCurrentAudioDevice())
         {
+           #if JUCE_IOS
+            // sem isto o iOS trata a entrada como voz (ganho automático e filtros) e muda o som do instrumento
+            if (! dev->setAudioPreprocessingEnabled (false)) DBG ("Audio: o iOS manteve o tratamento de voz");
+           #endif
             const auto sizes = dev->getAvailableBufferSizes();
             setup.bufferSize = sizes.size() > 1 ? sizes[1] : (sizes.isEmpty() ? dev->getDefaultBufferSize() : sizes[0]);
             const auto erro = deviceManager.setAudioDeviceSetup (setup, true);

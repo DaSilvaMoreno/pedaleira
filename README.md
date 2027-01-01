@@ -25,7 +25,7 @@ Brazilian Portuguese.*
 | VST3 (Windows) | Testado com o pluginval (nível 10) e no REAPER |
 | Mac (programa) | Compila e abre no macOS 13 (Intel). Em teste, ainda sem instalador. VST3/AU não configurados |
 | Android | Funciona. O atraso do som depende do aparelho e da interface USB |
-| iPhone | Projeto incluído, ainda não compilado |
+| iPhone | Compila e abre no iOS 27 (iPhone 13). Em teste, sem download |
 
 **Atenção:** o app abre no MUDO. Comece com o volume baixo e, no celular, use fone de ouvido.
 

@@ -21,8 +21,8 @@ public:
     CanceladorRetorno() : juce::Thread ("Retorno") {}
     ~CanceladorRetorno() override { stopThread (3000); }
 
-   #if JUCE_MAC
-    // No Mac começa desligado: em sons ricos em harmônicos a análise acha "eco" onde não há e apaga parte da
+   #if JUCE_MAC || JUCE_IOS
+    // No Mac e no iPhone começa desligado: em sons ricos em harmônicos a análise acha "eco" onde não há e apaga parte da
     // guitarra. Ligue em Config se a interface devolver o som do app pela entrada.
     std::atomic<bool>  ligado { false };
    #else
