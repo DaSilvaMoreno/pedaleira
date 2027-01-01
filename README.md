@@ -23,9 +23,9 @@ Brazilian Portuguese.*
 |---|---|
 | Windows (programa) | Compila e abre. Falta testar mais com interfaces de áudio e ASIO |
 | VST3 (Windows) | Testado com o pluginval (nível 10) e no REAPER |
-| Mac (programa) | Compila e abre no macOS 13 (Intel). Em teste, ainda sem instalador. VST3/AU não configurados |
+| Mac (programa) | Compila e abre no macOS 13 (Intel). Em teste. VST3/AU não configurados |
 | Android | Funciona. O atraso do som depende do aparelho e da interface USB |
-| iPhone | Compila e abre no iOS 27 (iPhone 13). Em teste, sem download |
+| iPhone | Compila e abre no iOS 27 (iPhone 13). Em teste; o .ipa vai sem assinatura, para instalar com o Sideloadly |
 
 **Atenção:** o app abre no MUDO. Comece com o volume baixo e, no celular, use fone de ouvido.
 

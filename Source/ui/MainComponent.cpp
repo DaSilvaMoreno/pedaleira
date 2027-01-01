@@ -782,7 +782,21 @@ void MainComponent::resized()
         s.setBounds (a);
     };
 
-    if (! paisagem)
+    // Deitado, tudo numa linha só. O botão de presets fica com a sobra: se ela for pouca (celular), os outros botões
+    // encolhem; se ainda assim não couber, usa as duas linhas do modo em pé.
+    struct LarguraTopo { int nivel, manual, config, foco, faixa, gravar, mudo, afinador; };
+    const LarguraTopo normal { juce::jlimit (100, 190, r.getWidth() / 8), 42, 70, 66, 66, 62, 92, 84 };
+    const LarguraTopo compacta { 66, 38, 66, 58, 60, 52, 86, 78 };
+    auto sobraPresets = [this, gap, w = r.getWidth()] (const LarguraTopo& l)
+    {
+        return w - 2 * (l.nivel + 10) - (l.manual + l.config + l.foco + l.mudo + l.afinador + 5 * gap)
+                 - (engine.emPlugin ? 0 : l.faixa + l.gravar + 2 * gap);
+    };
+    const bool cabeNormal = sobraPresets (normal) >= 130;
+    const auto& lg = cabeNormal ? normal : compacta;
+    const bool umaLinha = paisagem && (cabeNormal || sobraPresets (compacta) >= 100);
+
+    if (! umaLinha)
     {
         auto l1 = r.removeFromTop (bh);
         manualBtn.setBounds (l1.removeFromRight (40)); l1.removeFromRight (gap);
@@ -804,21 +818,20 @@ void MainComponent::resized()
     else
     {
         auto l1 = r.removeFromTop (bh);
-        const int nivelW = juce::jlimit (100, 190, l1.getWidth() / 8);
-        auto s = l1.removeFromRight (nivelW); l1.removeFromRight (10);
-        auto e = l1.removeFromRight (nivelW); l1.removeFromRight (10);
+        auto s = l1.removeFromRight (lg.nivel); l1.removeFromRight (10);
+        auto e = l1.removeFromRight (lg.nivel); l1.removeFromRight (10);
         nivel (e, areaEntradaTxt, entrada);
         nivel (s, areaSaidaTxt, saida);
-        manualBtn.setBounds (l1.removeFromRight (42));    l1.removeFromRight (gap);
-        configBtn.setBounds (l1.removeFromRight (70));    l1.removeFromRight (gap);
-        focoBtn.setBounds (l1.removeFromRight (66));      l1.removeFromRight (gap);
+        manualBtn.setBounds (l1.removeFromRight (lg.manual)); l1.removeFromRight (gap);
+        configBtn.setBounds (l1.removeFromRight (lg.config)); l1.removeFromRight (gap);
+        focoBtn.setBounds (l1.removeFromRight (lg.foco)); l1.removeFromRight (gap);
         if (! engine.emPlugin)
         {
-            faixaBtn.setBounds (l1.removeFromRight (66));     l1.removeFromRight (gap);
-            gravarBtn.setBounds (l1.removeFromRight (62));    l1.removeFromRight (gap);
+            faixaBtn.setBounds (l1.removeFromRight (lg.faixa)); l1.removeFromRight (gap);
+            gravarBtn.setBounds (l1.removeFromRight (lg.gravar)); l1.removeFromRight (gap);
         }
-        mudoBtn.setBounds (l1.removeFromRight (92));      l1.removeFromRight (gap);
-        afinadorBtn.setBounds (l1.removeFromRight (84));  l1.removeFromRight (gap);
+        mudoBtn.setBounds (l1.removeFromRight (lg.mudo)); l1.removeFromRight (gap);
+        afinadorBtn.setBounds (l1.removeFromRight (lg.afinador)); l1.removeFromRight (gap);
         presetBox.setBounds (l1);
     }
     areaStatus = {};
